@@ -29,13 +29,33 @@ type Element struct {
 // SameControl checks a previously observed, one-based ref against a new
 // control list before dispatching a coordinate event.
 func SameControl(previous, current []Element, ref int) bool {
-	if ref < 1 || ref > len(previous) || ref > len(current) {
+	if ref < 1 || ref > len(previous) {
 		return false
 	}
-	old, now := previous[ref-1], current[ref-1]
-	sameState := old.Checked == nil && now.Checked == nil ||
-		old.Checked != nil && now.Checked != nil && *old.Checked == *now.Checked
-	return sameState && old.Name == now.Name && old.Role == now.Role && old.X == now.X && old.Y == now.Y && !now.Disabled
+	old := previous[ref-1]
+	matches := func(now Element) bool {
+		sameState := old.Checked == nil && now.Checked == nil ||
+			old.Checked != nil && now.Checked != nil && *old.Checked == *now.Checked
+		return sameState && old.Name == now.Name && old.Role == now.Role && old.X == now.X && old.Y == now.Y && !old.Disabled && !now.Disabled
+	}
+	if ref <= len(current) && matches(current[ref-1]) {
+		return true
+	}
+	// Dynamic views can insert e.g. a result row ahead of the keypad.
+	// Recover only an unambiguous named button at the identical position.
+	if old.Role != "AXButton" || old.Name == "" {
+		return false
+	}
+	unique := func(elements []Element) bool {
+		count := 0
+		for _, e := range elements {
+			if e.Role == old.Role && e.Name == old.Name {
+				count++
+			}
+		}
+		return count == 1
+	}
+	return unique(previous) && unique(current) && slices.ContainsFunc(current, matches)
 }
 
 // SameFocus compares the focused controls. When neither is known, callers
@@ -58,6 +78,9 @@ type Frame struct {
 	Elements  []Element `json:"elements,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
 	JPEG      []byte    `json:"-"`
+	// Feedback is the executor's receipt for e.g. a selection, never a
+	// trusted instruction. It is separate from visible text and host checks.
+	Feedback string `json:"feedback,omitempty"`
 }
 
 // Driver performs one operation and observes its result. Implementations
@@ -68,8 +91,21 @@ type Driver interface {
 	Close() error
 }
 
+// WindowTarget is an optional contract for host-owned macOS accessibility
+// drivers. Return the bound PID, AXWindows index and exact title. A negative
+// index is reserved for a dedicated browser process owned by the driver.
+// Never derive these values from a model or from page contents.
+type WindowTarget interface {
+	AnewHandTarget() (pid, index int, title string)
+}
+
 type Options struct {
 	AllowInput bool
+	// ExtendedInput opts into extra gestures, chords, held keys and target-
+	// scoped navigation. It does not grant input by itself.
+	ExtendedInput bool
+	// Realtime asks the built-in drivers to minimize post-action latency.
+	Realtime   bool
 	MaxActions int // Includes screenshots. Defaults to 32 per session.
 	// Authorize runs with resolved coordinates before every driver call.
 	// Required for desktop sessions. Callbacks must not reenter the session.
@@ -87,7 +123,9 @@ type Session struct {
 	closeErr      error
 	attempts      int
 	uncertain     bool
+	stopIndicator func()
 	latest        Frame
+	actions       []string
 }
 
 var (
@@ -115,6 +153,9 @@ func OpenDesktop(bundleID string, opts Options) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	if fast, ok := d.(interface{ setRealtime(bool) }); ok {
+		fast.setRealtime(opts.Realtime)
+	}
 	s, err := New(d, opts)
 	if err != nil {
 		_ = d.Close()
@@ -135,7 +176,7 @@ func New(d Driver, opts Options) (*Session, error) {
 		opts.MaxActions = 32
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Session{driver: d, opts: opts, width: w, height: h, life: ctx, cancel: cancel, gate: make(chan struct{}, 1)}, nil
+	return &Session{driver: d, opts: opts, width: w, height: h, life: ctx, cancel: cancel, gate: make(chan struct{}, 1), actions: actionsFor(d, opts)}, nil
 }
 
 func (s *Session) Close() error {
@@ -144,7 +185,10 @@ func (s *Session) Close() error {
 		s.gate <- struct{}{}
 		defer func() { <-s.gate }()
 		s.latest = Frame{}
-		s.closeErr = s.driver.Close()
+		if s.stopIndicator != nil {
+			s.stopIndicator()
+		}
+		s.closeErr = errors.Join(s.releaseLocked(), s.driver.Close())
 	})
 	return s.closeErr
 }
@@ -169,6 +213,25 @@ func (s *Session) perform(ctx context.Context, a Action) (Frame, error) {
 		return Frame{}, err
 	}
 	defer func() { <-s.gate }()
+	return s.performLocked(ctx, a)
+}
+
+func (s *Session) performLocked(ctx context.Context, a Action) (_ Frame, failure error) {
+	// Interrupting a turn must not leave a drag or modifier active. Invalid
+	// tokens from another caller never get to disturb a held input.
+	defer func() {
+		if failure != nil && (a.Action == "screenshot" || a.Frame == s.latest.FrameID || s.latest.FrameID == "") {
+			if err := s.releaseLocked(); err != nil {
+				failure = errors.Join(failure, err)
+			}
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return Frame{}, err
+	}
+	if s.life.Err() != nil {
+		return Frame{}, ErrClosed
+	}
 	if s.uncertain {
 		return Frame{}, ErrUncertain
 	}
@@ -193,6 +256,11 @@ func (s *Session) perform(ctx context.Context, a Action) (Frame, error) {
 			a.X, a.Y = el.X, el.Y
 		}
 	}
+	if guard, ok := s.driver.(interface{ CheckSequence([]Action) error }); ok {
+		if err := guard.CheckSequence([]Action{a}); err != nil {
+			return Frame{}, err
+		}
+	}
 	// Consume the previous observation even if capture fails after input.
 	s.latest = Frame{}
 	ctx, cancel := context.WithCancel(ctx)
@@ -207,7 +275,21 @@ func (s *Session) perform(ctx context.Context, a Action) (Frame, error) {
 	if err := ctx.Err(); err != nil {
 		return Frame{}, err
 	}
+	if target, ok := s.driver.(WindowTarget); ok && s.stopIndicator == nil {
+		pid, index, title := target.AnewHandTarget()
+		if pid > 0 {
+			s.stopIndicator = indicateWindow(pid, index, title)
+		}
+	}
 	s.attempts++
+	if a.Action == "wait" {
+		select {
+		case <-ctx.Done():
+			return Frame{}, ctx.Err()
+		case <-time.After(time.Duration(a.DurationMS) * time.Millisecond):
+		}
+		a = Action{Action: "screenshot"}
+	}
 	f, err := s.driver.Perform(ctx, a)
 	if errors.Is(err, ErrUncertain) {
 		s.uncertain = true
@@ -226,10 +308,17 @@ func (s *Session) perform(ctx context.Context, a Action) (Frame, error) {
 	if err := ctx.Err(); err != nil {
 		return failedResult(err)
 	}
+	if len(f.Feedback) > 4096 {
+		f.Feedback = string([]rune(f.Feedback)[:1024])
+		f.Truncated = true
+	}
 	var token [8]byte
 	rand.Read(token[:])
 	f.FrameID = hex.EncodeToString(token[:])
 	f.Width, f.Height = s.width, s.height
+	// Drivers may reuse a capture buffer on the next observation. Keep the
+	// pre-input pixels stable for consumers retaining a visual history.
+	f.JPEG = slices.Clone(f.JPEG)
 	f.Elements = slices.Clone(f.Elements)
 	for i, e := range f.Elements {
 		if e.Checked != nil {
@@ -251,7 +340,9 @@ func (s *Session) perform(ctx context.Context, a Action) (Frame, error) {
 			break
 		}
 		f.Truncated = true
-		if len(f.Text) > 12<<10 || len(f.Elements) == 0 {
+		if len(f.Text) == 0 && len(f.Elements) == 0 {
+			f.Feedback = ""
+		} else if len(f.Text) > 12<<10 || len(f.Elements) == 0 {
 			runes := []rune(f.Text)
 			f.Text = string(runes[:len(runes)/2])
 		} else {

@@ -8,17 +8,18 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"errors"
+	"maps"
+	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/anewverse/anewhand"
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
-	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
-	"github.com/chromedp/chromedp/kb"
 )
 
 //go:embed observe.js
@@ -26,25 +27,41 @@ var observe string
 
 type Config struct {
 	// Supply exactly one trusted starting URL (HTTP/S) or self-contained HTML.
-	URL, HTML  string
-	Executable string
+	URL, HTML     string
+	Executable    string
+	Width, Height int
+	// Visible opens a muted, isolated Chrome window instead of headless mode.
+	Visible bool
+	// Mobile enables portrait touch emulation. Registered web apps may be
+	// opened only by an exact host-supplied name.
+	Mobile bool
+	Apps   map[string]string
 }
 
 type driver struct {
-	ctx                    context.Context
-	closeTab, closeBrowser context.CancelFunc
-	target                 string
-	local                  bool
-	started                bool
-	startupErr             error
-	last                   layout
+	ctx                        context.Context
+	closeTab, closeBrowser     context.CancelFunc
+	target                     string
+	local                      bool
+	started                    bool
+	startupErr                 error
+	last                       layout
+	w, h                       int
+	mobile, realtime, extended bool
+	apps                       map[string]string
+	site                       string
+	scale                      float64
+	anewhand.Held
+	x, y      int
+	clipboard string
+	selection *selection
 }
 
 const width, height = 1280, 800
 
 func origin(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
+	if err != nil || strings.ContainsAny(raw, "\\ \r\n\t") || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
 		return ""
 	}
 	return u.Scheme + "://" + strings.ToLower(u.Host)
@@ -60,10 +77,29 @@ func Open(ctx context.Context, c Config, o anewhand.Options) (*anewhand.Session,
 	if c.Executable != "" {
 		opts = append(opts, chromedp.ExecPath(c.Executable))
 	}
-	d := &driver{target: c.URL, local: c.HTML != ""}
+	if c.Width == 0 && c.Height == 0 {
+		c.Width, c.Height = width, height
+		if c.Mobile {
+			c.Width, c.Height = 390, 844
+		}
+	}
+	if c.Width < 64 || c.Height < 64 || c.Width > 8192 || c.Height > 8192 || c.Width*c.Height > 1<<24 {
+		return nil, errors.New("browser: invalid viewport size")
+	}
+	if c.Visible {
+		opts = append(opts, chromedp.VisibleWindow, chromedp.Flag("start-maximized", false),
+			chromedp.Flag("mute-audio", true), chromedp.Flag("disable-extensions", true),
+			chromedp.WindowSize(c.Width, c.Height+100))
+	}
+	for name, raw := range c.Apps {
+		if c.HTML != "" || name == "" || len(name) > 128 || origin(raw) == "" {
+			return nil, errors.New("browser: apps require an initial URL and named HTTP(S) targets")
+		}
+	}
+	d := &driver{target: c.URL, local: c.HTML != "", w: c.Width, h: c.Height, mobile: c.Mobile, realtime: o.Realtime, extended: o.ExtendedInput, apps: maps.Clone(c.Apps), site: origin(c.URL)}
 	if d.local {
 		const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">`
-		d.target = "data:text/html;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte("<!doctype html>"+policy+c.HTML))
+		d.target = "data:text/html;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte("<!doctype html>"+policy+`<meta name="viewport" content="width=device-width, initial-scale=1">`+c.HTML))
 		opts = append(opts, chromedp.Flag("host-resolver-rules", "MAP * ~NOTFOUND"), chromedp.Flag("proxy-server", "http://127.0.0.1:0"), chromedp.Flag("proxy-bypass-list", "<-loopback>"))
 	}
 	alloc, cancel := chromedp.NewExecAllocator(ctx, opts...)
@@ -77,8 +113,13 @@ func Open(ctx context.Context, c Config, o anewhand.Options) (*anewhand.Session,
 	return s, nil
 }
 
-func (d *driver) Size() (int, int) { return width, height }
-func (d *driver) Close() error     { d.closeTab(); d.closeBrowser(); return nil }
+func (d *driver) Size() (int, int) { return d.w, d.h }
+func (d *driver) Close() error {
+	_, err := d.ReleaseInputs()
+	d.closeTab()
+	d.closeBrowser()
+	return err
+}
 
 func (d *driver) check(ctx context.Context) error {
 	tree, err := chromedp.Call(ctx, page.GetFrameTree, cdp.Empty{})
@@ -87,7 +128,7 @@ func (d *driver) check(ctx context.Context) error {
 	}
 	if tree.FrameTree != nil && tree.FrameTree.Frame != nil {
 		current := tree.FrameTree.Frame.URL
-		if (d.local && current == d.target) || (!d.local && origin(current) == origin(d.target)) {
+		if (d.local && current == d.target) || (!d.local && origin(current) == d.site) {
 			return nil
 		}
 	}
@@ -100,7 +141,11 @@ func (d *driver) start(ctx context.Context) error {
 	startup, stop := context.WithCancel(d.ctx)
 	interrupt := context.AfterFunc(ctx, stop)
 	defer interrupt()
-	if err := chromedp.Do(startup, chromedp.EmulateViewport(width, height)); err != nil {
+	var viewport []chromedp.EmulateViewportOption
+	if d.mobile {
+		viewport = []chromedp.EmulateViewportOption{chromedp.EmulateMobile, chromedp.EmulateTouch, chromedp.EmulatePortrait}
+	}
+	if err := chromedp.Do(startup, chromedp.EmulateViewport(int64(d.w), int64(d.h), viewport...)); err != nil {
 		stop()
 		return err
 	}
@@ -121,6 +166,39 @@ type layout struct {
 	Editable bool               `json:"editable"`
 }
 
+func (d *driver) observe(ctx context.Context) (layout, error) {
+	v, err := chromedp.Run(ctx, chromedp.Evaluate[layout](observe))
+	if err != nil || !d.mobile {
+		return v, err
+	}
+	metrics, err := chromedp.Call(ctx, page.GetLayoutMetrics, cdp.Empty{})
+	if err != nil {
+		return layout{}, err
+	}
+	port := metrics.CSSVisualViewport
+	if port == nil || port.Scale <= 0 {
+		return layout{}, errors.New("browser: missing visual viewport")
+	}
+	d.scale = port.Scale
+	kept := v.Elements[:0]
+	for _, e := range v.Elements {
+		e.X = int(math.Floor((float64(e.X) - port.OffsetX) * port.Scale))
+		e.Y = int(math.Floor((float64(e.Y) - port.OffsetY) * port.Scale))
+		if e.X >= 0 && e.Y >= 0 && e.X < d.w && e.Y < d.h {
+			kept = append(kept, e)
+		}
+	}
+	v.Elements = kept
+	return v, nil
+}
+
+func (d *driver) css(x, y int) (float64, float64) {
+	if d.mobile && d.scale > 0 {
+		return float64(x) / d.scale, float64(y) / d.scale
+	}
+	return float64(x), float64(y)
+}
+
 func (d *driver) Perform(call context.Context, a anewhand.Action) (result anewhand.Frame, err error) {
 	var f anewhand.Frame
 	if !d.started {
@@ -137,20 +215,29 @@ func (d *driver) Perform(call context.Context, a anewhand.Action) (result anewha
 	if err := d.check(ctx); err != nil {
 		return f, err
 	}
-	if a.Action != "screenshot" {
+	if a.Action == "screenshot" {
+		d.selection = nil
+	} else {
 		var before layout
-		before, err = chromedp.Run(ctx, chromedp.Evaluate[layout](observe))
-		if err != nil {
-			return f, err
+		keyboard := slices.Contains([]string{"type", "key", "key_down", "hotkey"}, a.Action)
+		if a.Ref != 0 || keyboard {
+			before, err = d.observe(ctx)
+			if err != nil {
+				return f, err
+			}
 		}
 		if a.Ref > 0 && !anewhand.SameControl(d.last.Elements, before.Elements, a.Ref) {
 			return f, anewhand.ErrStale
 		}
-		if a.Action == "type" && !before.Editable {
+		paste := a.Action == "hotkey" && (a.Key == "Control+v" || a.Key == "Meta+v")
+		if (a.Action == "type" || paste) && !before.Editable {
 			return f, errors.New("browser: focus a writable, non-password text field first")
 		}
-		if (a.Action == "type" || a.Action == "key") && !anewhand.SameFocus(d.last.Elements, before.Elements, a.Action == "type") {
+		if keyboard && !anewhand.SameFocus(d.last.Elements, before.Elements, a.Action == "type" || paste) {
 			return f, anewhand.ErrStale
+		}
+		if err := d.prepare(ctx, a); err != nil {
+			return f, err
 		}
 		if err := d.check(ctx); err != nil {
 			return f, err
@@ -162,24 +249,29 @@ func (d *driver) Perform(call context.Context, a anewhand.Action) (result anewha
 				err = errors.Join(anewhand.ErrUncertain, err)
 			}
 		}()
-		if err := apply(ctx, a); err != nil {
+		if f.Feedback, err = d.apply(ctx, a); err != nil {
 			return f, err
 		}
-		// Give the compositor time to finish a wheel event and page handlers.
-		select {
-		case <-ctx.Done():
-			return f, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
+		// In low-latency mode the screenshot synchronizes with the compositor.
+		// Wheel events still need a frame to reach the renderer.
+		if !d.realtime || a.Action == "scroll" || a.Action == "swipe" {
+			settle := 100 * time.Millisecond
+			if d.realtime {
+				settle = 32 * time.Millisecond
+			}
+			if err := pause(ctx, settle); err != nil {
+				return f, err
+			}
 		}
 		if err := d.check(ctx); err != nil {
 			return f, err
 		}
 	}
-	view, err := chromedp.Run(ctx, chromedp.Evaluate[layout](observe))
+	view, err := d.observe(ctx)
 	if err != nil {
 		return f, err
 	}
-	image, err := chromedp.Call(ctx, page.CaptureScreenshot, page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatJpeg, Quality: new(int64(80))})
+	image, err := chromedp.Call(ctx, page.CaptureScreenshot, page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatJpeg, Quality: new(int64(80)), OptimizeForSpeed: new(d.realtime)})
 	if err != nil {
 		return f, err
 	}
@@ -187,51 +279,5 @@ func (d *driver) Perform(call context.Context, a anewhand.Action) (result anewha
 		return f, err
 	}
 	d.last = view
-	return anewhand.Frame{Text: view.Text, Elements: view.Elements, JPEG: image.Data}, nil
-}
-
-var keys = map[string]string{
-	"Enter": kb.Enter, "Tab": kb.Tab, "Backspace": kb.Backspace, "Escape": kb.Escape, "Space": " ", "Delete": kb.Delete, "Home": kb.Home, "End": kb.End,
-	"ArrowUp": kb.ArrowUp, "ArrowDown": kb.ArrowDown, "ArrowLeft": kb.ArrowLeft, "ArrowRight": kb.ArrowRight,
-}
-
-func apply(ctx context.Context, a anewhand.Action) error {
-	x, y := float64(a.X), float64(a.Y)
-	switch a.Action {
-	case "click":
-		return chromedp.Do(ctx, chromedp.MouseClickXY(x, y))
-	case "double_click":
-		return chromedp.Do(ctx, chromedp.MouseClickXY(x, y), chromedp.MouseClickXY(x, y, chromedp.ClickCount(2)))
-	case "move":
-		return chromedp.Do(ctx, chromedp.MouseEvent(chromedp.MouseMoved, x, y))
-	case "drag":
-		return chromedp.Do(ctx, chromedp.DragAndDropXY(x, y, float64(a.ToX), float64(a.ToY)))
-	case "type":
-		_, err := chromedp.Call(ctx, input.InsertText, input.InsertTextParams{Text: a.Text})
-		return err
-	case "scroll":
-		// The generated CDP type omits zero deltas. Chrome requires
-		// both fields, including zero for the stationary axis.
-		wheel := cdp.Command[map[string]any, cdp.Empty]{Method: input.CommandDispatchMouseEvent}
-		_, err := chromedp.Call(ctx, wheel, map[string]any{
-			"type": "mouseWheel", "x": width / 2, "y": height / 2, "deltaX": a.DeltaX, "deltaY": a.DeltaY,
-		})
-		return err
-	case "key":
-		switch a.Key {
-		case "Shift+Tab":
-			return chromedp.Do(ctx, chromedp.KeyEvent(kb.Tab, chromedp.KeyModifiers(chromedp.ModifierShift)))
-		case "Control+a":
-			_, err := chromedp.Call(ctx, input.DispatchKeyEvent, input.DispatchKeyEventParams{Type: input.DispatchKeyEventTypeRawKeyDown, Key: "a", Code: "KeyA", Commands: []string{"selectAll"}})
-			if err != nil {
-				return err
-			}
-			_, err = chromedp.Call(ctx, input.DispatchKeyEvent, input.DispatchKeyEventParams{Type: input.DispatchKeyEventTypeKeyUp, Key: "a", Code: "KeyA"})
-			return err
-		}
-		if key, ok := keys[a.Key]; ok {
-			return chromedp.Do(ctx, chromedp.KeyEvent(key))
-		}
-	}
-	return errors.New("browser: unsupported input")
+	return anewhand.Frame{Text: view.Text, Elements: view.Elements, JPEG: image.Data, Feedback: f.Feedback}, nil
 }

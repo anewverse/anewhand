@@ -15,6 +15,32 @@ go build -o bin/anewhand ./cmd/anewhand
 
 ![练习页创建检查日报后的真实截图](docs/demo.jpg)
 
+## 用 Chrome 实测越野驾驶
+
+用独立、静音的 Chrome 打开波酷首页，依次选择「驾驶」「全地形越野」「选择路线」和「出发」。这个例子使用 Go 读取仪表和小地图，控制油门、转向和刹车。需要联网和可用的 WebGL，无需模型服务、麦克风或桌面辅助功能权限。
+
+```sh
+go run ./examples/bopku -visible -meters 120 -out ./offroad-run
+```
+
+`-out` 指向一个新目录。运行后查看 `06-driving.jpg`、`07-stopped.jpg` 和 `drive.json`。测试会检查行驶距离、停车时的稳定读数和全程车况。详情见 [Bopku 驾驶用例](examples/bopku/README.md)。
+
+## 本地视觉控制与 SkyCUA
+
+```sh
+# 两次使用相同的 24 个目标，比较定位、点击、拿到新截图的耗时
+./bin/anewhand bench -rounds 24 -seed 93
+./bin/anewhand bench -rounds 24 -seed 93 -realtime=false
+
+# 只按可见的唯一控件名操作一次，并等待练习页给出回执
+./bin/anewhand run -provider local -input -expect '请输入名称' '创建'
+
+# 只读取图片，返回目标像素，不打开浏览器
+./bin/anewhand predict -provider local -image docs/demo.jpg -color 116455 -min-pixels 3500
+```
+
+[视觉控制指南](docs/computer-use.md) 介绍了纯 Go 本机策略、SkyCUA v1 接口、快慢路径、目标切换、移动网页、动作序列和权限限制。本机定位支持唯一控件名、颜色和同尺度模板。需要开放式任务规划时，可以使用已有 Chat Completions 端点或显式配置 SkyCUA 兼容服务。
+
 ## 选择入口
 
 | 命令 | 用途 |
@@ -23,6 +49,9 @@ go build -o bin/anewhand ./cmd/anewhand
 | `anewhand observe -target demo -save first.jpg` | 返回一次观察结果，并将 JPEG 保存到新文件 |
 | `anewhand session -target demo -input` | 保持一个会话，从 stdin 逐行读取 JSON |
 | `anewhand run -input -steer "任务"` | 让指定模型逐步决策，允许中途替换目标 |
+| `anewhand run -provider skycua -vision -input "任务"` | 将当前截图和近期视觉历史发送至配置的 v1 端点，校验后执行 |
+| `anewhand predict -vision -image view.jpg "目标"` | 只请求截图定位，不执行输入 |
+| `anewhand ready` | 检查 SkyCUA 服务是否就绪，不发送图片 |
 | `anewhand mcp -target demo -input` | 通过标准输入输出提供 `computer_use` 工具 |
 | `anewhand mcp -port 8739` | 通过本机 Streamable HTTP 提供同一工具，需设置令牌 |
 
@@ -68,6 +97,14 @@ export ANEWHAND_MODEL=your-model
 | `scroll` | frame、delta_y，可选 delta_x，每轴最多 4096 像素，正值向下或向右 |
 
 坐标从画面左上角 (0,0) 开始。控件编号从 1 开始，每步刷新。输入进入授权环节时消耗上一帧，即使被拒绝也要重新观察。引用控件时会复查名称、角色、坐标、可用状态和可获取的勾选状态。按坐标操作无法核对控件语义。
+
+在 `session`、`run`、`mcp` 中用 `-input -extended` 开启[长按、组合键、按下与释放、手势和导航](docs/computer-use.md#扩展动作)。`-visible` 显示浏览器窗口，`-mobile` 启用触控与手机视口，`-realtime` 缩短输入后等待时间。针对异步页面请同时核对实际回执。
+
+### macOS 控制标识
+
+有 AppKit 主事件循环的宿主使用原生窗口驱动时，会在目标窗口上沿显示紫色 AnewHand 标识。标识在目标失去前台焦点时隐藏，关闭会话时移除。它不接收鼠标或键盘输入，也不替代系统授权。自定义控件驱动可以实现 `WindowTarget`，提供由宿主绑定的进程、窗口下标和标题。独立浏览器驱动仅可用自己启动的进程和下标 -1。宿主必须在任务结束、出错和取消时关闭会话。
+
+原生驱动优先对已核对的具名按钮调用辅助功能 AXPress。只有在分发前确认不可用时才会使用可见坐标。已发送但回执不明确的输入不会重放。部分移出主显示器的窗口仍可观察，坐标输入只能落在主显示器内未被遮挡的目标区域。
 
 ### 作为 Go 库
 
@@ -125,7 +162,7 @@ CGO_ENABLED=1 go build -o bin/anewhand ./cmd/anewhand
 ## 使用边界
 
 - 默认每个会话最多 32 次驱动调用，每次限时 20 秒。CLI 整体默认 5 分钟。可用 `-limit`、`-timeout` 调整。驱动可能在系统调用返回后才响应取消。输入发出但无法确认结果时，会话停止接受操作，请人工核对后另开会话。
-- 浏览器使用临时配置、1280×800 视口，并禁用下载。顶层页面离开原站后停止操作。页面仍可发出网络请求、嵌入外部内容或造成实际业务变更。HTML 入口仅用于可信的自包含页面。只读模式也会加载并执行页面自身脚本。
+- 浏览器使用临时配置，默认视口为 1280×800，禁用下载。顶层页面离开当前授权站点后停止操作。只有宿主明确注册的网页应用可通过 `open_app` 切换。页面仍可发出网络请求、嵌入外部内容或造成实际业务变更。HTML 入口仅用于可信的自包含页面。只读模式也会加载并执行页面自身脚本。
 - 页面内容、模型输出和控件名都可能包含误导性指令。界面可能在检查和投递之间变化。请先使用测试数据，敏感动作可在 `Authorize` 中要求人工确认。模型请求和 MCP 结果可能包含页面文字、操作参数和控件信息，请勿输入密钥。
 - 原生桌面当前仅实现 macOS。禁用 cgo 时仍可使用 Chromium。未实现语音、跨应用自动切换或后台控制。
 
@@ -139,6 +176,6 @@ ANEWHAND_TEST_CHROME=1 go test -race -count=1 ./...
 go mod verify
 ```
 
-最后一组集成测试会启动独立 Chrome 和本机回环服务，使用模拟模型，不向真实模型发请求。原生单测不向用户窗口发送输入。
+Chrome 集成测试会启动独立 Chrome 和本机回环服务，使用 Go 测试策略，不向真实模型发请求。原生单测不向用户窗口发送输入。访问线上游戏需单独运行 `ANEWHAND_TEST_BOPKU=1 go test -count=1 -v ./examples/bopku`。
 
 [100 个项目与设计取舍](docs/research/README.md) · [项目清单](docs/research/projects.csv) · [MIT](LICENSE) · [anewloop 许可](LICENSE.anewloop) · [OmniX 许可](LICENSE.omnix)

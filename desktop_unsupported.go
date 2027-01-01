@@ -9,3 +9,5 @@ func DesktopStatus() Permissions { return Permissions{} }
 func FocusedTextAreaEmpty(string) bool { return false }
 
 func openDesktop(string) (Driver, error) { return nil, ErrUnsupported }
+
+func indicateWindow(int, int, string) func() { return func() {} }

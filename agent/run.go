@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/anewverse/anewhand"
+	"github.com/anewverse/anewhand/internal/planning"
 	"github.com/go-json-experiment/json/jsontext"
 )
 
@@ -44,10 +45,15 @@ var ErrUnverified = errors.New("anewhand: completion did not pass the host check
 
 // Run observes before planning and after each action. The session's budget
 // includes the initial view and every refresh after a goal change.
-func Run(ctx context.Context, s *anewhand.Session, goal string, plan Planner, opts Options) (Result, error) {
+func Run(ctx context.Context, s *anewhand.Session, goal string, plan Planner, opts Options) (_ Result, failure error) {
 	if s == nil || plan == nil || strings.TrimSpace(goal) == "" {
 		return Result{}, errors.New("anewhand: session, goal and planner required")
 	}
+	defer func() {
+		if err := s.ReleaseInputs(); err != nil {
+			failure = errors.Join(failure, err)
+		}
+	}()
 	var history []json.RawMessage
 	f, err := s.Observe(ctx)
 	for err == nil {
@@ -56,11 +62,14 @@ func Run(ctx context.Context, s *anewhand.Session, goal string, plan Planner, op
 			view.JPEG = nil
 		}
 		turn := Turn{Goal: goal, Previous: slices.Clone(history), View: view, Tool: s.Spec()}
-		raw, updated, errPlan := next(ctx, plan, turn, opts.Goals)
+		raw, updated, errPlan := planning.Next(ctx, opts.Goals, func(pending context.Context) (json.RawMessage, error) { return plan(pending, turn) })
 		if errPlan != nil {
 			return Result{}, errPlan
 		}
 		if updated != "" {
+			if err := s.ReleaseInputs(); err != nil {
+				return Result{}, err
+			}
 			goal = updated
 			history = nil
 			f, err = s.Observe(ctx)
@@ -95,51 +104,4 @@ func Run(ctx context.Context, s *anewhand.Session, goal string, plan Planner, op
 		history = append(history, slices.Clone(raw))
 	}
 	return Result{}, err
-}
-
-func next(ctx context.Context, plan Planner, turn Turn, goals <-chan string) (json.RawMessage, string, error) {
-	if goals == nil {
-		r, err := plan(ctx, turn)
-		return r, "", err
-	}
-	type reply struct {
-		raw json.RawMessage
-		err error
-	}
-	pending, cancel := context.WithCancel(ctx)
-	defer cancel()
-	ready := make(chan reply, 1)
-	go func() { r, err := plan(pending, turn); ready <- reply{r, err} }()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, "", ctx.Err()
-		case goal, ok := <-goals:
-			if !ok {
-				goals = nil
-				continue
-			}
-			if strings.TrimSpace(goal) == "" {
-				continue
-			}
-			cancel()
-			<-ready // serialize calls even while interrupting a pending plan
-			return nil, goal, nil
-		case r := <-ready:
-			// If a decision and an update arrived together, discard the decision.
-			for {
-				select {
-				case goal, ok := <-goals:
-					if !ok {
-						return r.raw, "", r.err
-					}
-					if strings.TrimSpace(goal) != "" {
-						return nil, goal, nil
-					}
-				default:
-					return r.raw, "", r.err
-				}
-			}
-		}
-	}
 }

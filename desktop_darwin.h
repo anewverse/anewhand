@@ -28,3 +28,8 @@ bool ah_key(AHWindow w, uint16_t code, bool shift, bool command, const uint16_t 
 char *ah_controls(AHWindow w);
 
 bool ah_text_focus(AHWindow w);
+
+void *ah_indicator(int pid, int index, const char *title);
+void ah_indicator_end(void *token);
+// Returns 0 if unavailable before dispatch, 1 on success, -1 on uncertain delivery.
+int ah_press(AHWindow w, int x, int y, const char *label);

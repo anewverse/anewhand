@@ -37,6 +37,10 @@ type desktopDriver struct {
 	bundle string
 	window C.AHWindow
 	last   []Element
+	Held
+	x, y      int
+	realtime  bool
+	clipboard string
 }
 
 // FocusedTextAreaEmpty checks whether the selected application's focused
@@ -53,6 +57,10 @@ func FocusedTextAreaEmpty(bundleID string) bool {
 
 // Avoid interleaving drag, input and capture from multiple desktop sessions.
 var desktopBusy = make(chan struct{}, 1)
+
+// Protected by desktopBusy. A held input cannot be inherited by a second
+// session between its down and up events.
+var desktopOwner *desktopDriver
 
 func openDesktop(bundleID string) (Driver, error) {
 	if bundleID == "" || strings.ContainsRune(bundleID, 0) {
@@ -76,13 +84,25 @@ func focusedWindow(bundle string) (C.AHWindow, error) {
 	name := C.CString(bundle)
 	defer C.free(unsafe.Pointer(name))
 	if !C.ah_focused(name, &w) {
-		return w, errors.New("computer_use: focus a normal window of the selected app fully inside the main display")
+		return w, errors.New("computer_use: focus a normal window of the selected app on the main display")
 	}
 	return w, nil
 }
 
-func (d *desktopDriver) Size() (int, int) { return int(d.window.width), int(d.window.height) }
-func (d *desktopDriver) Close() error     { return nil }
+func (d *desktopDriver) AnewHandTarget() (int, int, string) {
+	return int(d.window.pid), -1, ""
+}
+
+func indicateWindow(pid, index int, title string) func() {
+	t := C.CString(title)
+	defer C.free(unsafe.Pointer(t))
+	token := C.ah_indicator(C.int(pid), C.int(index), t)
+	return func() { C.ah_indicator_end(token) }
+}
+
+func (d *desktopDriver) Size() (int, int)    { return int(d.window.width), int(d.window.height) }
+func (d *desktopDriver) Close() error        { d.clipboard = ""; return nil }
+func (d *desktopDriver) setRealtime(on bool) { d.realtime = on }
 
 func (d *desktopDriver) verify(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -118,10 +138,26 @@ func (d *desktopDriver) Perform(ctx context.Context, a Action) (result Frame, er
 	case desktopBusy <- struct{}{}:
 		defer func() { <-desktopBusy }()
 	}
+	if desktopOwner != nil && desktopOwner != d {
+		return Frame{}, errors.New("computer_use: another session holds desktop input")
+	}
+	defer func() {
+		if d.Held.Empty() {
+			desktopOwner = nil
+		} else {
+			desktopOwner = d
+		}
+	}()
 	if err := d.verify(ctx); err != nil {
 		return Frame{}, err
 	}
-	if a.Ref > 0 || a.Action == "type" || a.Action == "key" {
+	if a.Action == "hotkey" && (a.Key == "Control+v" || a.Key == "Meta+v") {
+		if d.clipboard == "" {
+			return Frame{}, errors.New("computer_use: session clipboard empty")
+		}
+		a = Action{Action: "type", Text: d.clipboard}
+	}
+	if a.Ref > 0 || a.Action == "type" || a.Action == "key" || a.Action == "hotkey" || a.Action == "key_down" {
 		current := d.controls()
 		if a.Ref > 0 && !SameControl(d.last, current, a.Ref) {
 			return Frame{}, ErrStale
@@ -148,10 +184,14 @@ func (d *desktopDriver) Perform(ctx context.Context, a Action) (result Frame, er
 			return Frame{}, err
 		}
 		// Allow the target's event loop to process input before the next observation.
+		settle := 120 * time.Millisecond
+		if d.realtime {
+			settle = 16 * time.Millisecond
+		}
 		select {
 		case <-ctx.Done():
 			return Frame{}, ctx.Err()
-		case <-time.After(120 * time.Millisecond):
+		case <-time.After(settle):
 		}
 		if err := d.verify(ctx); err != nil {
 			return Frame{}, err
@@ -170,7 +210,11 @@ func (d *desktopDriver) Perform(ctx context.Context, a Action) (result Frame, er
 	if err := d.verify(ctx); err != nil {
 		return Frame{}, err
 	}
-	return Frame{Elements: d.last, JPEG: C.GoBytes(jpeg, n), Text: fmt.Sprintf("Window %dx%d. Coordinates are relative to its top left.", d.window.width, d.window.height)}, nil
+	result = Frame{Elements: d.last, JPEG: C.GoBytes(jpeg, n), Text: fmt.Sprintf("Window %dx%d. Coordinates are relative to its top left.", d.window.width, d.window.height)}
+	if a.Action == "copy" {
+		result.Feedback = "Text stored in session clipboard"
+	}
+	return result, nil
 }
 
 var errEvent = errors.New("computer_use: could not create input event")
@@ -189,6 +233,9 @@ func (d *desktopDriver) input(ctx context.Context, a Action) error {
 	w := d.window
 	switch a.Action {
 	case "key":
+		if len(d.Keys) > 0 {
+			return d.press(a.Key)
+		}
 		code, ok := desktopKeys[a.Key]
 		if !ok || !bool(C.ah_key(w, C.uint16_t(code), C.bool(a.Key == "Shift+Tab"), C.bool(a.Key == "Control+a"), nil, 0)) {
 			return errEvent
@@ -204,6 +251,9 @@ func (d *desktopDriver) input(ctx context.Context, a Action) error {
 			return nil
 		})
 	case "scroll":
+		if a.At || len(d.Keys) > 0 {
+			return d.wheel(a)
+		}
 		if !C.ah_visible(w, w.width/2, w.height/2) {
 			return errCovered
 		}
@@ -211,7 +261,25 @@ func (d *desktopDriver) input(ctx context.Context, a Action) error {
 			return errEvent
 		}
 	case "click", "double_click", "move", "drag":
+		if !d.Held.Empty() || a.DurationMS != 0 || a.Button != "" && a.Button != "left" {
+			return d.gesture(ctx, a)
+		}
 		return d.pointer(ctx, a)
+	case "mouse_down", "mouse_up", "right_click", "middle_click", "triple_click", "long_press", "swipe":
+		return d.gesture(ctx, a)
+	case "key_down", "key_up":
+		if err := d.keyEvent(a.Key, a.Action == "key_down", 0); err != nil {
+			return err
+		}
+		return d.Held.Update(a)
+	case "hotkey":
+		return d.press(a.Key)
+	case "navigate_back":
+		return d.press("Meta+[")
+	case "navigate_home":
+		return d.press("Home")
+	case "copy":
+		d.clipboard = a.Text
 	default:
 		return errors.New("computer_use: unsupported action")
 	}
@@ -240,6 +308,25 @@ func (d *desktopDriver) pointer(ctx context.Context, a Action) error {
 	x, y := C.int(a.X), C.int(a.Y)
 	if !C.ah_visible(w, x, y) {
 		return errCovered
+	}
+	if a.Action == "click" && a.Ref > 0 && a.Ref <= len(d.last) {
+		el := d.last[a.Ref-1]
+		if el.Role == "AXButton" && el.Name != "" && !strings.ContainsRune(el.Name, 0) {
+			label := C.CString(el.Name)
+			defer C.free(unsafe.Pointer(label))
+			switch C.ah_press(w, x, y, label) {
+			case 1:
+				return nil
+			case -1:
+				return ErrUncertain
+			}
+			if err := d.verify(ctx); err != nil {
+				return err
+			}
+			if !C.ah_visible(w, x, y) {
+				return errCovered
+			}
+		}
 	}
 	if a.Action == "move" {
 		if !C.ah_mouse(w, C.AH_MOVE, x, y, 0) {

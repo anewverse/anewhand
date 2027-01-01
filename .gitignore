@@ -1,4 +1,6 @@
 /bin/
+/offroad-run/
+/offroad-check/
 .DS_Store
 !/docs/
 !/docs/research/

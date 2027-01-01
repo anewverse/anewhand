@@ -109,7 +109,7 @@ bool ah_focused(const char *bundle, AHWindow *out) {
             !AXValueGetValue((__bridge AXValueRef)size, kAXValueCGSizeType, &frame.size)) return false;
         CGDirectDisplayID display = CGMainDisplayID();
         CGRect screen = CGDisplayBounds(display);
-        if (CGRectIsEmpty(frame) || !CGRectContainsRect(screen, frame)) return false;
+        if (CGRectIsEmpty(frame) || !CGRectIntersectsRect(screen, frame)) return false;
 
         // Match the focused AX window to the front normal window of this PID.
         // Never silently substitute another window or take a whole-screen shot.
@@ -117,7 +117,7 @@ bool ah_focused(const char *bundle, AHWindow *out) {
             CGRect box;
             if ([info[(id)kCGWindowOwnerPID] intValue] != pid ||
                 [info[(id)kCGWindowLayer] intValue] != 0 || !bounds(info, &box)) continue;
-            if (!sameFrame(box, frame) || !CGRectContainsRect(screen, box)) return false;
+            if (!sameFrame(box, frame) || !CGRectIntersectsRect(screen, box)) return false;
             *out = (AHWindow){pid, [info[(id)kCGWindowNumber] unsignedIntValue], display,
                 box.origin.x, box.origin.y, (int)round(box.size.width), (int)round(box.size.height),
                 screen.size.width, screen.size.height};
@@ -133,6 +133,7 @@ bool ah_visible(AHWindow w, int x, int y) {
     @autoreleasepool {
         if (x < 0 || y < 0 || x >= w.width || y >= w.height) return false;
         CGPoint location = CGPointMake(w.x+x, w.y+y);
+        if (!CGRectContainsPoint(CGDisplayBounds(w.display),location)) return false;
         for (NSDictionary *info in onscreen()) {
             CGRect box;
             if (!bounds(info, &box) || !CGRectContainsPoint(box, location)) continue;
@@ -308,5 +309,36 @@ bool ah_text_focus(AHWindow w) {
         return [@[@"AXTextField", @"AXTextArea", @"AXComboBox"] containsObject:role] &&
             ![attribute(el, kAXSubroleAttribute) isEqual:@"AXSecureTextField"] &&
             AXUIElementIsAttributeSettable(el, kAXValueAttribute, &writable) == kAXErrorSuccess && writable;
+    }
+}
+
+// AXPress does not depend on the current cursor position or synthesized mouse
+// down/up timing. Only use it for a visible, hit-tested, named button on the
+// currently bound window. Never fall through to a click after an AX error.
+int ah_press(AHWindow w, int x, int y, const char *label) {
+    @autoreleasepool {
+        pid_t pid=0;
+        id app=focusedApp(&pid);
+        if (!app || pid!=w.pid || !label || !*label) return 0;
+        AXUIElementRef root=(__bridge AXUIElementRef)app;
+        id win=attribute(root,kAXFocusedWindowAttribute);
+        AXUIElementRef hit=NULL;
+        if (!win || AXUIElementCopyElementAtPosition(root,w.x+x,w.y+y,&hit)!=kAXErrorSuccess || !hit) return 0;
+        id owner=CFBridgingRelease(hit);
+        AXUIElementRef button=(__bridge AXUIElementRef)owner;
+        pid_t actual=0;
+        if (AXUIElementGetPid(button,&actual)!=kAXErrorSuccess || actual!=w.pid ||
+            ![attribute(button,kAXRoleAttribute) isEqual:@"AXButton"] ||
+            ![attribute(button,kAXWindowAttribute) isEqual:win] ||
+            [attribute(button,kAXEnabledAttribute) isEqual:@NO]) return 0;
+        NSString *name=attribute(button,kAXTitleAttribute);
+        if (![name isKindOfClass:NSString.class] || !name.length) name=attribute(button,kAXDescriptionAttribute);
+        if (![name isEqual:[NSString stringWithUTF8String:label]]) return 0;
+        CFArrayRef names=NULL;
+        if (AXUIElementCopyActionNames(button,&names)!=kAXErrorSuccess || !names) return 0;
+        NSArray *actions=CFBridgingRelease(names);
+        if (![actions containsObject:@"AXPress"]) return 0;
+        if (!ah_visible(w,x,y) || !focusedApp(&pid) || pid!=w.pid || ![attribute(root,kAXFocusedWindowAttribute) isEqual:win]) return -1;
+        return AXUIElementPerformAction(button,kAXPressAction)==kAXErrorSuccess ? 1 : -1;
     }
 }

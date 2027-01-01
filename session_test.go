@@ -209,3 +209,60 @@ func TestControlChanges(t *testing.T) {
 		t.Fatal("missing or changed focus accepted")
 	}
 }
+
+func TestDynamicButtonOrdering(t *testing.T) {
+	btn := Element{Name: "1", Role: "AXButton", X: 38, Y: 70}
+	old := []Element{{Name: "Clear", Role: "AXButton"}, btn}
+	if !SameControl(old, []Element{btn}, 2) {
+		t.Fatal("unique stationary button moved in tree")
+	}
+	moved := btn
+	moved.Y++
+	disabled := btn
+	disabled.Disabled = true
+	for _, list := range [][]Element{{moved}, {disabled}, {btn, moved}, {{Role: "AXTextField", Name: "1", X: 38, Y: 70}}, nil} {
+		if SameControl(old, list, 2) {
+			t.Fatal("ambiguous or changed button", list)
+		}
+	}
+}
+
+type indicatorFixture struct {
+	fakeDriver
+	starts int
+}
+
+func (d *indicatorFixture) AnewHandTarget() (int, int, string) {
+	d.starts++
+	return 999999, 0, "fixture"
+}
+func TestIndicatorSessionLifetime(t *testing.T) {
+	d := new(indicatorFixture)
+	allowed := false
+	s, err := New(d, Options{Authorize: func(ctx context.Context, a Action) error {
+		if !allowed {
+			return ErrAuthorization
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Observe(t.Context()); err == nil || d.starts != 0 {
+		t.Fatal("indicated denied observation")
+	}
+	allowed = true
+	shot(t, s)
+	shot(t, s)
+	if d.starts != 1 || s.stopIndicator == nil {
+		t.Fatal("indicator lifetime")
+	}
+	stopped := 0
+	end := s.stopIndicator
+	s.stopIndicator = func() { end(); stopped++ }
+	s.Close()
+	s.Close()
+	if stopped != 1 || d.closed != 1 {
+		t.Fatal("leaked or double-released status")
+	}
+}
