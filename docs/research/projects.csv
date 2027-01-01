@@ -1,0 +1,101 @@
+category,repository,language,license,design_note_zh,url
+桌面驱动,vercel-labs/agent-desktop,Rust,Apache-2.0,用辅助功能树输出可引用的控件编号,https://github.com/vercel-labs/agent-desktop
+桌面驱动,CursorTouch/Windows-MCP,Python,MIT,把 Windows UI 自动化封装成独立驱动,https://github.com/CursorTouch/Windows-MCP
+桌面驱动,go-vgo/robotgo,Go,Apache-2.0,将鼠标和键盘的系统差异留给平台层,https://github.com/go-vgo/robotgo
+桌面驱动,helloHub1212/dsh-windows-mcp,JavaScript,MIT,把控制状态检查做成不产生输入的命令,https://github.com/helloHub1212/dsh-windows-mcp
+桌面驱动,amontlabs/lcu,JavaScript,MIT,初次运行先诊断操作系统和授权状态,https://github.com/amontlabs/lcu
+桌面驱动,injaneity/pi-computer-use,TypeScript,MIT,将桌面能力作为现有 Agent 的按需工具,https://github.com/injaneity/pi-computer-use
+桌面驱动,ghostwright/ghost-os,Swift,MIT,在固定目标上验证成功流程后再考虑复用,https://github.com/ghostwright/ghost-os
+桌面驱动,mediar-ai/terminator,Rust,MIT,用 Windows 控件语义减少像素定位,https://github.com/mediar-ai/terminator
+桌面驱动,a-real-ai/pywinassistant,Python,MIT,将视觉判断和执行错误分开反馈,https://github.com/a-real-ai/pywinassistant
+桌面驱动,Yu-tao-Li/dsh-computer-use-win,JavaScript,MIT,用同一动作结构对接桌面与浏览器,https://github.com/Yu-tao-Li/dsh-computer-use-win
+桌面驱动,agent-sh/computer-use-linux,Rust,MIT,Linux 桌面应分别探测显示环境和输入权限,https://github.com/agent-sh/computer-use-linux
+桌面驱动,FluidInference/FluidUse,Swift,Apache-2.0,根据表单标签选择字段并读回焦点状态,https://github.com/FluidInference/FluidUse
+桌面驱动,alchaincyf/huashu-mac-use,Swift,MIT,把每次原生应用操作和后续观察配对,https://github.com/alchaincyf/huashu-mac-use
+桌面驱动,CursorTouch/MacOS-MCP,Python,MIT,macOS 权限预检与实际控制分离,https://github.com/CursorTouch/MacOS-MCP
+桌面驱动,browser-use/macos-harness,Python,MIT,让每次工具调用只承担一次界面操作,https://github.com/browser-use/macos-harness
+桌面驱动,k4cper-g/agent-ctrl,Rust,Apache-2.0,把模型入口和直接 CLI 调用放在同一个二进制里,https://github.com/k4cper-g/agent-ctrl
+桌面驱动,lindoelio/computer-use,Rust,Apache-2.0,统一鼠标、滚动和按键的坐标约定,https://github.com/lindoelio/computer-use
+桌面驱动,joelhagvall/mac-use,Python,MIT,复用浏览器进程并在点击后立刻获取新状态,https://github.com/joelhagvall/mac-use
+桌面驱动,sbuysse/gnome-desktop-mcp,JavaScript,GPL-3.0,为 Wayland 单独设计授权与会话生命周期,https://github.com/sbuysse/gnome-desktop-mcp
+桌面驱动,antbotlab/mac-use-mcp,TypeScript,MIT,显式指定应用并限制桌面输入权限,https://github.com/antbotlab/mac-use-mcp
+桌面驱动,fitchmultz/macuse,JavaScript,MIT,区分复用登录态的风险与新建临时会话的成本,https://github.com/fitchmultz/macuse
+桌面驱动,urtiger101-tw/rsautogui,Rust,MIT,对拖动和按键释放分别做异常路径测试,https://github.com/urtiger101-tw/rsautogui
+桌面驱动,mjrusso/scoot,Swift,BSD-3-Clause,保留不依赖视觉模型的键盘操作路径,https://github.com/mjrusso/scoot
+桌面驱动,AmrDab/clawdcursor,TypeScript,MIT,由宿主在动作发送前做最终授权,https://github.com/AmrDab/clawdcursor
+桌面驱动,andelf/picc,Rust,Apache-2.0,原生控件不足时可评估局部 OCR,https://github.com/andelf/picc
+桌面驱动,OgnjenAdzic28/hush,Rust,MIT,探索后台执行前先验证焦点与事件投递对象,https://github.com/OgnjenAdzic28/hush
+桌面驱动,hyprcat/mac-cua,Python,Apache-2.0,用输入后的 AX 和截图核对结果,https://github.com/hyprcat/mac-cua
+桌面驱动,PrithviSeran/hunch-mcp,Python,Apache-2.0,保留控件引用和像素坐标两种定位方式,https://github.com/PrithviSeran/hunch-mcp
+桌面驱动,manushi4/Screenhand,TypeScript,AGPL-3.0,表单操作中优先使用可识别控件,https://github.com/manushi4/Screenhand
+桌面驱动,aiwaki/makc,Go,MIT,让上层接口独立于底层是否需要 cgo,https://github.com/aiwaki/makc
+浏览器,browser-use/browser-use,Python,MIT,让浏览器会话跨多轮模型调用保留页面状态,https://github.com/browser-use/browser-use
+浏览器,nanobrowser/nanobrowser,TypeScript,Apache-2.0,区分扩展内的真实用户状态与独立配置目录,https://github.com/nanobrowser/nanobrowser
+浏览器,steel-dev/steel-browser,TypeScript,Apache-2.0,保持浏览器进程管理与 Agent 编排解耦,https://github.com/steel-dev/steel-browser
+浏览器,magnitudedev/browser-agent,TypeScript,Apache-2.0,为画布和视觉组件保留图像输入,https://github.com/magnitudedev/browser-agent
+浏览器,m1guelpf/browser-agent,Rust,MIT,用一页简单任务检验最小模型循环,https://github.com/m1guelpf/browser-agent
+浏览器,trymeka/agent,TypeScript,MIT,分开记录任务成功和单次操作成功,https://github.com/trymeka/agent
+浏览器,RunanywhereAI/on-device-browser-agent,TypeScript,Apache-2.0,本地模型也能通过相同的浏览器接口工作,https://github.com/RunanywhereAI/on-device-browser-agent
+浏览器,Jeomon/Web-Use,Python,MIT,为可见 DOM 控件分配编号并返回语义标签,https://github.com/Jeomon/Web-Use
+浏览器,alibaba/qz-browser-agent,HTML,Apache-2.0,让浏览器驱动独立于模型提供商运行,https://github.com/alibaba/qz-browser-agent
+浏览器,MigoXLab/webqa-agent,Python,Apache-2.0,用页面实际输出断言表单提交结果,https://github.com/MigoXLab/webqa-agent
+浏览器,runtime-org/runtime,TypeScript,MIT,可复现的步骤序列适合做离线回归,https://github.com/runtime-org/runtime
+浏览器,onlyreadai/onlyread,TypeScript,AGPL-3.0,将只读模式落实到可用动作和执行校验,https://github.com/onlyreadai/onlyread
+浏览器,alibaba/page-agent,TypeScript,MIT,用固定的页内脚本抽取界面结构,https://github.com/alibaba/page-agent
+浏览器,chromedp/chromedp,Go,MIT,直接从 Go 调用 CDP 并管理 Chromium 生命周期,https://github.com/chromedp/chromedp
+浏览器,pinchtab/pinchtab,Go,MIT,宿主需要显式选择可操作的浏览器实例,https://github.com/pinchtab/pinchtab
+浏览器,browserwing/browserwing,Go,MIT,将已验证的浏览器操作整理为可重复的示例,https://github.com/browserwing/browserwing
+浏览器,anxuanzi/bua,Go,MIT,让 Go 应用直接组合模型、浏览器与动作策略,https://github.com/anxuanzi/bua
+浏览器,JuliusBrussee/caveman-browse,Go,Apache-2.0,限制每次观察的文本量和控件数,https://github.com/JuliusBrussee/caveman-browse
+浏览器,browserbase/stagehand-go,Go,MIT,模型选择目标后由驱动执行确定性动作,https://github.com/browserbase/stagehand-go
+浏览器,klarlabs-studio/scout,Go,MIT,单个 CLI 同时提供本地演示和嵌入接口,https://github.com/klarlabs-studio/scout
+浏览器,headlesslab/wand,Go,MIT,用底层协议区分输入事件和页面捕获,https://github.com/headlesslab/wand
+浏览器,cpunion/agent-browser-go,Go,Apache-2.0,对命令行参数和模型参数使用同一套校验,https://github.com/cpunion/agent-browser-go
+浏览器,Epistates/MCPSafari,JavaScript,MIT,将表单字段与页面其他可见文字分别返回,https://github.com/Epistates/MCPSafari
+浏览器,ulpi-io/browse,TypeScript,Apache-2.0,给浏览器和原生应用共用的操作设稳定接口,https://github.com/ulpi-io/browse
+执行循环,trycua/cua,Rust,MIT,将驱动、隔离环境和评估职责分层,https://github.com/trycua/cua
+执行循环,NVIDIA/NOCA,Python,Apache-2.0,多实例运行时隔离各自的目标与动作预算,https://github.com/NVIDIA/NOCA
+执行循环,simular-ai/Agent-S,Swift,Apache-2.0,分离任务规划和界面定位,https://github.com/simular-ai/Agent-S
+执行循环,OthersideAI/self-operating-computer,Python,MIT,每次操作后重新观察屏幕,https://github.com/OthersideAI/self-operating-computer
+执行循环,PycKamil/skyfall,Swift,MIT,本地处理界面数据并单独授权截图上传,https://github.com/PycKamil/skyfall
+执行循环,iFurySt/open-computer-use,Swift,MIT,将桌面工具从特定聊天客户端中拆出,https://github.com/iFurySt/open-computer-use
+执行循环,google-gemini/computer-use-preview,Python,Apache-2.0,把模型的操作建议转换为受限的动作集合,https://github.com/google-gemini/computer-use-preview
+执行循环,AmberSahdev/Open-Interface,Python,GPL-3.0,用统一输入接口适配不同语言模型,https://github.com/AmberSahdev/Open-Interface
+执行循环,e2b-dev/open-computer-use,Python,Apache-2.0,对高风险任务优先使用独立虚拟环境,https://github.com/e2b-dev/open-computer-use
+执行循环,showlab/computer_use_ootb,Python,Apache-2.0,让同一测试任务可以切换模型或执行平台,https://github.com/showlab/computer_use_ootb
+执行循环,openai/openai-cua-sample-app,TypeScript,MIT,用独立练习页验证多步交互并核对完成状态,https://github.com/openai/openai-cua-sample-app
+执行循环,OpenAdaptAI/OpenAdapt,Python,MIT,操作结果未知时保留待核对状态,https://github.com/OpenAdaptAI/OpenAdapt
+执行循环,AMAP-ML/LongHorizon-Harness,Python,MIT,长任务同时限制工具尝试数与模型步数,https://github.com/AMAP-ML/LongHorizon-Harness
+执行循环,e2b-dev/desktop,Python,Apache-2.0,让宿主决定是否使用远程桌面沙箱,https://github.com/e2b-dev/desktop
+执行循环,awlevin/typesafe-computer-use,Python,MIT,将视觉识别结果转换成可验证的结构化候选,https://github.com/awlevin/typesafe-computer-use
+执行循环,e2b-dev/surf,TypeScript,Apache-2.0,把模型会话与虚拟桌面的生命周期绑定,https://github.com/e2b-dev/surf
+执行循环,Pranjal2041/FlashCUA,Python,Apache-2.0,单独测量观察耗时以定位交互延迟,https://github.com/Pranjal2041/FlashCUA
+执行循环,domdomegg/computer-use-mcp,TypeScript,MIT,只暴露预定义动作给外部工具调用方,https://github.com/domdomegg/computer-use-mcp
+执行循环,QwenLM/open-computer-use,Rust,Apache-2.0,桌面和网页共享工具名并由宿主选择后端,https://github.com/QwenLM/open-computer-use
+执行循环,meituan/EvoCUA,Python,Apache-2.0,将多轮应用操作的每一步保留为独立结果,https://github.com/meituan/EvoCUA
+执行循环,gojue/moling,Go,Apache-2.0,工具协议层与 Go 系统交互层分开,https://github.com/gojue/moling
+执行循环,showlab/ShowUI-Aloha,Python,Apache-2.0,用人工演示提炼可重复测试用例,https://github.com/showlab/ShowUI-Aloha
+执行循环,PallavAg/claude-computer-use-macos,Python,MIT,保留不依赖远端桌面服务的本机演示路径,https://github.com/PallavAg/claude-computer-use-macos
+执行循环,MaaXYZ/MaaFramework,C++,LGPL-3.0,将识别区域与操作区域使用同一坐标空间,https://github.com/MaaXYZ/MaaFramework
+执行循环,fcwu/deskduet,Rust,Apache-2.0,为人机并行操作评估独立显示环境,https://github.com/fcwu/deskduet
+执行循环,reticlehq/reticle,TypeScript,Apache-2.0,以可观察到的业务回执校验完成声明,https://github.com/reticlehq/reticle
+执行循环,sherwinvishesh/bungee,TypeScript,Apache-2.0,区分可恢复会话历史与不可撤销的系统事件,https://github.com/sherwinvishesh/bungee
+交互与中断,MiG-NJU/MiniSkydive,Python,Apache-2.0,把快速执行和耗时规划分开预算,https://github.com/MiG-NJU/MiniSkydive
+交互与中断,AliSharjeell/BUADive,Rust,MIT,支持文字发起、动作可见和主动中止,https://github.com/AliSharjeell/BUADive
+交互与中断,Mars-CRM-Agent/OpenSkydive,JavaScript,MIT,以日常应用任务做小规模端到端验收,https://github.com/Mars-CRM-Agent/OpenSkydive
+交互与中断,skydivelight/SkydiveLight,Python,Apache-2.0,让音视频采集独立于动作协议,https://github.com/skydivelight/SkydiveLight
+交互与中断,saadkamal/opensky,JavaScript,MIT,多种输入形式共用任务处理入口,https://github.com/saadkamal/opensky
+交互与中断,lymvista/DeskDive,Rust,Apache-2.0,让平台差异集中在驱动实现,https://github.com/lymvista/DeskDive
+交互与中断,Anil-matcha/open-skydive,Python,MIT,持续屏幕共享应有独立授权边界,https://github.com/Anil-matcha/open-skydive
+交互与中断,web-casa/divemakeup,Go,Apache-2.0,将只读指导和实际操作区分为两种能力,https://github.com/web-casa/divemakeup
+交互与中断,Valen-Team/Valen-Skydive,JavaScript,Apache-2.0,取消信号应能传到正在等待的动作,https://github.com/Valen-Team/Valen-Skydive
+交互与中断,EschatiaLabs/localdive,Python,Apache-2.0,保留本地执行且不上传图片的模式,https://github.com/EschatiaLabs/localdive
+交互与中断,byte271/BlinkDive,Swift,Apache-2.0,将短文本命令作为可选语音入口的基础,https://github.com/byte271/BlinkDive
+移动设备,qybaihe/skyphone,Rust,MIT,为移动设备驱动单独绑定设备标识,https://github.com/qybaihe/skyphone
+移动设备,instavm/clickclickclick,Python,MIT,相同模型可通过驱动适配不同设备,https://github.com/instavm/clickclickclick
+移动设备,JosssphZhou/poki,Swift,AGPL-3.0,将设备端权限检查留给设备端执行,https://github.com/JosssphZhou/poki
+移动设备,Turbo1123/roubao,Swift,MIT,多步操作需要对每个新界面重新定位,https://github.com/Turbo1123/roubao
+移动设备,Derrors/iphone-control,Rust,MIT,真机与模拟环境的结果应分开报告,https://github.com/Derrors/iphone-control
+移动设备,X-PLUG/MobileAgent,Python,MIT,把界面感知和设备动作拆成两层,https://github.com/X-PLUG/MobileAgent
+移动设备,IPADS-SAI/MobiAgent,Python,Apache-2.0,多次任务执行之间避免误用旧控件位置,https://github.com/IPADS-SAI/MobiAgent
+移动设备,MadeAgents/mobile-use,Python,MIT,通过固定任务和可核验终态比较驱动,https://github.com/MadeAgents/mobile-use

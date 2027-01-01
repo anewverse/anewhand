@@ -1,0 +1,40 @@
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>AnewHand · 本地练习</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;color:#182b2a;background:#edf1eb;font:16px system-ui,sans-serif}
+main{width:540px;background:white;border:1px solid #dfe6df;border-radius:24px;padding:40px 46px;box-shadow:0 18px 44px #203b3010}
+header{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:650;letter-spacing:-.6px}
+svg{background:#116455;border-radius:10px}
+small{margin-left:auto;color:#55746a;font-size:13px;font-weight:500;background:#eff7f2;padding:5px 11px;border-radius:16px}
+h1{margin:34px 0 24px;font-size:30px}
+label{display:block;font-weight:500}
+input,button{font:inherit;border-radius:10px}
+#task{display:block;margin:9px 0 20px;width:100%;border:1px solid #b7c8bf;padding:12px 15px;outline-color:#116455}
+#review{width:19px;height:19px;margin:0 9px 0 0;vertical-align:-4px;accent-color:#116455}
+button{width:100%;font-weight:600;background:#116455;color:white;border:0;padding:13px;margin-top:30px;cursor:pointer}
+button:hover{background:#094f42}
+output{display:block;color:#105d49;margin-top:22px;text-align:center}
+output:empty{display:none}
+</style>
+<main>
+<header><svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round"><path d="M8 24L16 9Q17 7 18 9L26 24M14 21H20"/></svg>AnewHand<small>本地练习</small></header>
+<h1>创建任务</h1>
+<label>任务名称<input id="task" autocomplete="off"></label>
+<label><input id="review" type="checkbox">需要复核</label>
+<button type="button">创建</button>
+<output></output>
+</main>
+<script>
+document.querySelector('button').onclick = () => {
+  const name = document.querySelector('#task').value.trim()
+  const review = document.querySelector('#review').checked
+  const out = document.querySelector('output')
+  out.textContent = '处理中…'
+  setTimeout(() => {
+    out.textContent = name ? '已创建：' + name + (review ? '（待复核）' : '') : '请输入名称'
+  }, 350)
+}
+</script>
+</html>

@@ -1,0 +1,5 @@
+/bin/
+.DS_Store
+!/docs/
+!/docs/research/
+!/docs/research/projects.csv
